@@ -42,9 +42,9 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Meiryo', sans-serif;
       background: var(--bg-dark);
       color: var(--text-primary);
-      min-height: 100vh;
-      min-height: 100dvh;
-      overflow-x: hidden;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
       touch-action: manipulation;
     }
     
@@ -54,13 +54,14 @@
     .app-container {
       display: grid;
       grid-template-columns: 1fr 1fr 200px;
-      grid-template-rows: auto 1fr auto;
-      gap: 12px;
-      padding: 12px;
-      min-height: 100vh;
-      min-height: 100dvh;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 10px;
+      height: 100vh;
+      height: 100dvh;
       max-width: 1400px;
       margin: 0 auto;
+      overflow: hidden;
     }
     
     /* ========================================
@@ -157,6 +158,8 @@
     
     #bohrCanvas {
       flex: 1;
+      min-height: 0;
+      height: 0;
       border-radius: 8px;
       cursor: grab;
       background: radial-gradient(ellipse at center, #0f1525 0%, #080c14 100%);
@@ -169,6 +172,8 @@
     
     #energyCanvas {
       flex: 1;
+      min-height: 0;
+      height: 0;
       border-radius: 8px;
       background: linear-gradient(180deg, #0f1525 0%, #080c14 100%);
     }
@@ -402,7 +407,7 @@
     @media (max-width: 1024px) {
       .app-container {
         grid-template-columns: 1fr 180px;
-        grid-template-rows: auto 1fr auto;
+        grid-template-rows: auto minmax(0, 1fr) auto;
       }
       
       .main-area {
@@ -425,9 +430,12 @@
     @media (max-width: 768px) {
       .app-container {
         grid-template-columns: 1fr;
-        grid-template-rows: auto auto auto auto;
-        gap: 10px;
-        padding: 10px;
+        grid-template-rows: auto minmax(280px, 45vh) auto auto;
+        gap: 8px;
+        padding: 8px;
+        height: 100vh;
+        height: 100dvh;
+        overflow-y: auto;
       }
       
       .header h1 {
@@ -761,90 +769,148 @@
     }
     
     // ========================================
+    // 系列ごとの軌道カラーパレット
+    // ========================================
+    const ORBIT_COLORS = {
+      1: { base: '168, 85, 247',  label: '#c084fc', name: 'ライマン系列', series: 'lyman' },
+      2: { base: '74, 158, 255',  label: '#60aeff', name: 'バルマー系列', series: 'balmer' },
+      3: { base: '255, 107, 107', label: '#ff8080', name: 'パッシェン系列', series: 'paschen' },
+      4: { base: '120, 170, 200', label: '#78aac8', name: null, series: 'other' },
+      5: { base: '100, 155, 185', label: '#649bb9', name: null, series: 'other' },
+      6: { base: '85,  140, 170', label: '#558caa', name: null, series: 'other' },
+    };
+
+    // 電子トレイル（過去の位置を記録）
+    const electronTrail = [];
+    const TRAIL_LENGTH = 20;
+
+    // 遷移フラッシュ（電子ジャンプ時のエフェクト）
+    let transitionFlash = null;
+
+    function triggerFlash(fromN, toN, colorStr) {
+      transitionFlash = { startTime: Date.now(), fromN, toN, colorStr };
+    }
+
+    // ========================================
     // ボーア模型の描画
     // ========================================
     function drawBohrModel() {
       const width = bohrCanvas.getBoundingClientRect().width;
       const height = bohrCanvas.getBoundingClientRect().height;
+      if (width < 10 || height < 10) return;
       const centerX = width / 2;
       const centerY = height / 2;
-      const maxRadius = Math.min(width, height) * 0.42;
+      const maxRadius = Math.min(width, height) * 0.44;
       
-      // クリア
       bohrCtx.clearRect(0, 0, width, height);
       
-      // 背景のグラデーション
+      // 背景グラデーション
       const bgGrad = bohrCtx.createRadialGradient(centerX, centerY, 0, centerX, centerY, maxRadius * 1.5);
-      bgGrad.addColorStop(0, 'rgba(20, 30, 60, 0.3)');
+      bgGrad.addColorStop(0, 'rgba(18, 28, 56, 0.40)');
       bgGrad.addColorStop(1, 'rgba(10, 14, 23, 0)');
       bohrCtx.fillStyle = bgGrad;
       bohrCtx.fillRect(0, 0, width, height);
+
+      // 遷移フラッシュ（軌道帯が光る）
+      if (transitionFlash) {
+        const elapsed = Date.now() - transitionFlash.startTime;
+        const duration = 700;
+        if (elapsed < duration) {
+          const progress = elapsed / duration;
+          const alpha = (1 - progress) * 0.5;
+          const fromR = getOrbitRadius(transitionFlash.fromN, maxRadius);
+          const toR   = getOrbitRadius(transitionFlash.toN,   maxRadius);
+          const inner = Math.min(fromR, toR);
+          const outer = Math.max(fromR, toR);
+          const fGrad = bohrCtx.createRadialGradient(centerX, centerY, inner, centerX, centerY, outer);
+          fGrad.addColorStop(0,   `rgba(${transitionFlash.colorStr}, ${alpha * 0.6})`);
+          fGrad.addColorStop(0.5, `rgba(${transitionFlash.colorStr}, ${alpha * 1.4})`);
+          fGrad.addColorStop(1,   `rgba(${transitionFlash.colorStr}, ${alpha * 0.6})`);
+          bohrCtx.save();
+          bohrCtx.beginPath();
+          bohrCtx.arc(centerX, centerY, outer, 0, Math.PI * 2);
+          bohrCtx.arc(centerX, centerY, inner, 0, Math.PI * 2, true);
+          bohrCtx.fillStyle = fGrad;
+          bohrCtx.fill();
+          bohrCtx.restore();
+        } else {
+          transitionFlash = null;
+        }
+      }
       
-      // 軌道を描画（n=1〜6）
+      // 軌道を描画（n=1〜6）系列カラー付き
       for (let n = 1; n <= 6; n++) {
         const radius = getOrbitRadius(n, maxRadius);
+        const oc = ORBIT_COLORS[n];
         
         bohrCtx.beginPath();
         bohrCtx.arc(centerX, centerY, radius, 0, Math.PI * 2);
         
-        // ドラッグ中のターゲット軌道をハイライト
         if (state.isDragging && n === state.dragTargetN && n !== state.electronN) {
-          // 下への遷移（放出）は黄色、上への遷移（励起）は水色
-          const isEmissionTarget = n < state.electronN;
-          if (isEmissionTarget) {
-            bohrCtx.strokeStyle = 'rgba(255, 217, 61, 0.9)';
-            bohrCtx.shadowColor = 'rgba(255, 217, 61, 0.7)';
-          } else {
-            bohrCtx.strokeStyle = 'rgba(100, 200, 255, 0.9)';
-            bohrCtx.shadowColor = 'rgba(100, 200, 255, 0.7)';
-          }
+          const isEmit = n < state.electronN;
+          bohrCtx.strokeStyle = isEmit ? 'rgba(255, 217, 61, 0.95)' : 'rgba(100, 220, 255, 0.95)';
+          bohrCtx.shadowColor  = isEmit ? 'rgba(255, 217, 61, 0.8)'  : 'rgba(100, 220, 255, 0.8)';
           bohrCtx.lineWidth = 4;
-          bohrCtx.shadowBlur = 15;
-        }
-        // 電子がいる軌道
-        else if (n === state.electronN) {
-          bohrCtx.strokeStyle = 'rgba(0, 212, 170, 0.8)';
-          bohrCtx.lineWidth = 2.5;
-          bohrCtx.shadowColor = 'rgba(0, 212, 170, 0.5)';
-          bohrCtx.shadowBlur = 10;
-        }
-        // 遷移可能な軌道（電子と異なる軌道）
-        else if (state.isDragging && n !== state.electronN) {
-          bohrCtx.strokeStyle = 'rgba(74, 158, 255, 0.5)';
-          bohrCtx.lineWidth = 2;
+          bohrCtx.shadowBlur = 20;
+        } else if (n === state.electronN) {
+          bohrCtx.strokeStyle = `rgba(${oc.base}, 1.0)`;
+          bohrCtx.shadowColor  = `rgba(${oc.base}, 0.8)`;
+          bohrCtx.lineWidth = 3;
+          bohrCtx.shadowBlur = 16;
+        } else if (state.isDragging) {
+          bohrCtx.strokeStyle = `rgba(${oc.base}, 0.50)`;
+          bohrCtx.lineWidth = 1.8;
           bohrCtx.shadowBlur = 0;
-        }
-        // 通常の軌道
-        else {
-          bohrCtx.strokeStyle = 'rgba(74, 158, 255, 0.25)';
-          bohrCtx.lineWidth = 1;
+        } else {
+          bohrCtx.strokeStyle = `rgba(${oc.base}, 0.28)`;
+          bohrCtx.lineWidth = 1.2;
           bohrCtx.shadowBlur = 0;
         }
         bohrCtx.stroke();
         bohrCtx.shadowBlur = 0;
         
-        // 軌道番号ラベル
-        const labelAngle = -Math.PI / 4;
-        const labelX = centerX + (radius + 12) * Math.cos(labelAngle);
-        const labelY = centerY + (radius + 12) * Math.sin(labelAngle);
+        // n=ラベル（右上45°方向）
+        const lAngle = -Math.PI * 0.28;
+        const lR = radius + (maxRadius > 150 ? 14 : 10);
+        const lX = centerX + lR * Math.cos(lAngle);
+        const lY = centerY + lR * Math.sin(lAngle);
         
-        bohrCtx.fillStyle = (state.isDragging && n === state.dragTargetN && n !== state.electronN)
-          ? (n < state.electronN ? 'rgba(255, 217, 61, 0.9)' : 'rgba(100, 200, 255, 0.9)')
-          : 'rgba(136, 146, 168, 0.7)';
-        bohrCtx.font = '11px sans-serif';
+        let lColor;
+        if (state.isDragging && n === state.dragTargetN && n !== state.electronN) {
+          lColor = (n < state.electronN) ? 'rgba(255, 217, 61, 1.0)' : 'rgba(100, 220, 255, 1.0)';
+        } else if (n === state.electronN) {
+          lColor = oc.label;
+        } else {
+          lColor = `rgba(${oc.base}, 0.65)`;
+        }
+        const fSize = Math.max(9, Math.min(12, maxRadius * 0.07));
+        bohrCtx.font = `bold ${fSize}px sans-serif`;
+        bohrCtx.fillStyle = lColor;
         bohrCtx.textAlign = 'center';
-        bohrCtx.fillText(`n=${n}`, labelX, labelY);
+        bohrCtx.textBaseline = 'middle';
+        bohrCtx.fillText(`n=${n}`, lX, lY);
+
+        // 系列名ラベル（n=1,2,3のみ、内側に小さく）
+        if (n <= 3 && oc.name && maxRadius > 100) {
+          const sAngle = Math.PI * 0.62;
+          const sR = radius - Math.max(8, maxRadius * 0.06);
+          const sSize = Math.max(7, Math.min(9, maxRadius * 0.052));
+          bohrCtx.font = `${sSize}px sans-serif`;
+          bohrCtx.fillStyle = `rgba(${oc.base}, 0.50)`;
+          bohrCtx.textAlign = 'center';
+          bohrCtx.textBaseline = 'middle';
+          bohrCtx.fillText(oc.name, centerX + sR * Math.cos(sAngle), centerY + sR * Math.sin(sAngle));
+        }
       }
       
-      // 原子核を描画
-      drawNucleus(bohrCtx, centerX, centerY);
+      // 原子核
+      drawNucleus(bohrCtx, centerX, centerY, maxRadius);
       
-      // 電子を描画（超低速回転）
+      // 電子位置計算
       const electronOrbitRadius = getOrbitRadius(state.electronN, maxRadius);
-      const electronAngle = Date.now() * 0.0001;
+      const electronAngle = Date.now() * 0.00012;
       let electronX, electronY;
       
-      // ドラッグ中は現在位置に表示
       if (state.isDragging && state.dragCurrentPos) {
         electronX = state.dragCurrentPos.x;
         electronY = state.dragCurrentPos.y;
@@ -853,126 +919,164 @@
         electronY = centerY + electronOrbitRadius * Math.sin(electronAngle);
       }
       
-      // 電子位置を保存
+      // トレイル更新
+      if (!state.isDragging) {
+        electronTrail.push({ x: electronX, y: electronY });
+        if (electronTrail.length > TRAIL_LENGTH) electronTrail.shift();
+      } else {
+        electronTrail.length = 0;
+      }
+
+      // 電子トレイル描画
+      const oc0 = ORBIT_COLORS[state.electronN];
+      for (let i = 1; i < electronTrail.length; i++) {
+        const t = i / electronTrail.length;
+        bohrCtx.beginPath();
+        bohrCtx.arc(electronTrail[i].x, electronTrail[i].y, t * 5, 0, Math.PI * 2);
+        bohrCtx.fillStyle = `rgba(${oc0.base}, ${t * 0.5})`;
+        bohrCtx.fill();
+      }
+
       state.electronPos = { x: electronX, y: electronY };
       
-      drawElectron(bohrCtx, electronX, electronY, state.isDragging);
+      drawElectron(bohrCtx, electronX, electronY, state.isDragging, state.electronN);
       
-      // ドラッグ中はターゲット情報を表示
+      // ドラッグ中のターゲット表示
       if (state.isDragging && state.dragTargetN && state.dragTargetN !== state.electronN) {
         const targetRadius = getOrbitRadius(state.dragTargetN, maxRadius);
-        const isEmissionTarget = state.dragTargetN < state.electronN;
-        
-        // ターゲットへの矢印線（点線）
-        bohrCtx.setLineDash([5, 5]);
-        bohrCtx.strokeStyle = isEmissionTarget 
-          ? 'rgba(255, 217, 61, 0.5)' 
-          : 'rgba(100, 200, 255, 0.5)';
-        bohrCtx.lineWidth = 2;
-        bohrCtx.beginPath();
-        bohrCtx.moveTo(electronX, electronY);
+        const isEmit = state.dragTargetN < state.electronN;
+        const tColor = isEmit ? 'rgba(255, 217, 61,' : 'rgba(100, 220, 255,';
         
         const angle = Math.atan2(electronY - centerY, electronX - centerX);
         const targetX = centerX + targetRadius * Math.cos(angle);
         const targetY = centerY + targetRadius * Math.sin(angle);
+
+        bohrCtx.setLineDash([5, 5]);
+        bohrCtx.strokeStyle = `${tColor} 0.65)`;
+        bohrCtx.lineWidth = 2.5;
+        bohrCtx.beginPath();
+        bohrCtx.moveTo(electronX, electronY);
         bohrCtx.lineTo(targetX, targetY);
         bohrCtx.stroke();
         bohrCtx.setLineDash([]);
         
-        // ターゲット位置にマーカー
-        bohrCtx.fillStyle = isEmissionTarget
-          ? 'rgba(255, 217, 61, 0.6)'
-          : 'rgba(100, 200, 255, 0.6)';
+        bohrCtx.shadowColor = `${tColor} 0.6)`;
+        bohrCtx.shadowBlur = 12;
+        bohrCtx.fillStyle = `${tColor} 0.85)`;
         bohrCtx.beginPath();
-        bohrCtx.arc(targetX, targetY, 8, 0, Math.PI * 2);
+        bohrCtx.arc(targetX, targetY, 9, 0, Math.PI * 2);
         bohrCtx.fill();
+        bohrCtx.shadowBlur = 0;
+
+        // 「放出」「励起」テキスト
+        const midX = (electronX + targetX) / 2;
+        const midY = (electronY + targetY) / 2;
+        const perp = Math.atan2(targetY - electronY, targetX - electronX) + Math.PI / 2;
+        bohrCtx.font = 'bold 11px sans-serif';
+        bohrCtx.fillStyle = `${tColor} 1.0)`;
+        bohrCtx.textAlign = 'center';
+        bohrCtx.textBaseline = 'middle';
+        bohrCtx.fillText(isEmit ? '📡 放出' : '⬆ 励起', midX + Math.cos(perp) * 16, midY + Math.sin(perp) * 16);
       }
       
-      // 光子アニメーションを描画
       drawPhotons(bohrCtx, centerX, centerY, maxRadius);
     }
     
-    // 軌道半径の計算
+    // 軌道半径の計算（n=6でmaxRadiusの84%、余白確保）
     function getOrbitRadius(n, maxRadius) {
-      return maxRadius * (0.15 + 0.14 * n);
+      return maxRadius * (0.12 + 0.12 * n);
     }
     
-    // 原子核の描画
-    function drawNucleus(ctx, x, y) {
-      // グロー効果
-      const glowGrad = ctx.createRadialGradient(x, y, 0, x, y, 20);
-      glowGrad.addColorStop(0, 'rgba(255, 159, 67, 0.6)');
-      glowGrad.addColorStop(0.5, 'rgba(255, 107, 107, 0.3)');
-      glowGrad.addColorStop(1, 'rgba(255, 107, 107, 0)');
+    // 原子核の描画（改良版）
+    function drawNucleus(ctx, x, y, maxRadius) {
+      const r = Math.max(8, Math.min(13, maxRadius * 0.07));
+      
+      // 外側グロー
+      const glowGrad = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
+      glowGrad.addColorStop(0,   'rgba(255, 180, 60, 0.55)');
+      glowGrad.addColorStop(0.5, 'rgba(255, 100, 80, 0.25)');
+      glowGrad.addColorStop(1,   'rgba(255,  80, 60, 0)');
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
-      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 3, 0, Math.PI * 2);
       ctx.fill();
       
       // 核本体
-      const nucGrad = ctx.createRadialGradient(x - 2, y - 2, 0, x, y, 10);
-      nucGrad.addColorStop(0, '#ff9f43');
-      nucGrad.addColorStop(0.7, '#ff6b6b');
-      nucGrad.addColorStop(1, '#c0392b');
+      const nucGrad = ctx.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r);
+      nucGrad.addColorStop(0,   '#ffcc66');
+      nucGrad.addColorStop(0.5, '#ff9f43');
+      nucGrad.addColorStop(1,   '#c0392b');
       ctx.fillStyle = nucGrad;
+      ctx.shadowColor = 'rgba(255, 159, 67, 0.6)';
+      ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(x, y, 10, 0, Math.PI * 2);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.shadowBlur = 0;
       
       // ハイライト
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
       ctx.beginPath();
-      ctx.arc(x - 3, y - 3, 3, 0, Math.PI * 2);
+      ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.32, 0, Math.PI * 2);
       ctx.fill();
       
       // ラベル
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.font = `bold ${Math.max(7, r * 0.75)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('H⁺', x, y);
+      ctx.fillText('p⁺', x, y);
     }
     
-    // 電子の描画
-    function drawElectron(ctx, x, y, isDragging) {
-      const radius = 12;
+    // 電子の描画（系列カラー付き、改良版）
+    function drawElectron(ctx, x, y, isDragging, nLevel) {
+      const radius = 10;
+      const oc = ORBIT_COLORS[nLevel] || ORBIT_COLORS[4];
       
-      // グロー効果
-      const glowGrad = ctx.createRadialGradient(x, y, 0, x, y, 35);
-      const glowColor = isDragging ? 'rgba(255, 217, 61, ' : 'rgba(0, 212, 170, ';
-      glowGrad.addColorStop(0, glowColor + '0.9)');
-      glowGrad.addColorStop(0.3, glowColor + '0.4)');
-      glowGrad.addColorStop(1, glowColor + '0)');
+      // 外側グロー
+      const glowGrad = ctx.createRadialGradient(x, y, 0, x, y, 34);
+      if (isDragging) {
+        glowGrad.addColorStop(0,   'rgba(255, 220, 60, 0.9)');
+        glowGrad.addColorStop(0.35,'rgba(255, 200, 60, 0.45)');
+        glowGrad.addColorStop(1,   'rgba(255, 200, 60, 0)');
+      } else {
+        glowGrad.addColorStop(0,   `rgba(${oc.base}, 0.9)`);
+        glowGrad.addColorStop(0.35,`rgba(${oc.base}, 0.40)`);
+        glowGrad.addColorStop(1,   `rgba(${oc.base}, 0)`);
+      }
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
-      ctx.arc(x, y, 35, 0, Math.PI * 2);
+      ctx.arc(x, y, 34, 0, Math.PI * 2);
       ctx.fill();
       
       // 電子本体
-      const elecGrad = ctx.createRadialGradient(x - 2, y - 2, 0, x, y, radius);
+      const elGrad = ctx.createRadialGradient(x - radius * 0.25, y - radius * 0.25, 0, x, y, radius);
       if (isDragging) {
-        elecGrad.addColorStop(0, '#fff');
-        elecGrad.addColorStop(0.5, '#ffd93d');
-        elecGrad.addColorStop(1, '#ff9f43');
+        elGrad.addColorStop(0,   '#fff');
+        elGrad.addColorStop(0.5, '#ffd93d');
+        elGrad.addColorStop(1,   '#ff9f43');
       } else {
-        elecGrad.addColorStop(0, '#00ffcc');
-        elecGrad.addColorStop(0.5, '#00d4aa');
-        elecGrad.addColorStop(1, '#4a9eff');
+        elGrad.addColorStop(0,   '#ffffff');
+        elGrad.addColorStop(0.4, oc.label);
+        elGrad.addColorStop(1,   `rgba(${oc.base}, 0.85)`);
       }
-      ctx.fillStyle = elecGrad;
+      ctx.shadowColor = isDragging ? 'rgba(255, 217, 61, 0.7)' : `rgba(${oc.base}, 0.7)`;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = elGrad;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
+      ctx.shadowBlur = 0;
       
       // ハイライト
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.beginPath();
-      ctx.arc(x - 3, y - 3, 4, 0, Math.PI * 2);
+      ctx.arc(x - radius * 0.3, y - radius * 0.3, radius * 0.35, 0, Math.PI * 2);
       ctx.fill();
       
-      // e- ラベル
-      ctx.fillStyle = isDragging ? '#000' : '#000';
-      ctx.font = 'bold 9px sans-serif';
+      // e⁻ ラベル
+      ctx.fillStyle = isDragging ? '#000' : '#001';
+      ctx.font = `bold ${Math.max(7, radius * 0.85)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('e⁻', x, y);
@@ -1342,6 +1446,10 @@
           type: 'emission'
         };
         
+        // フラッシュエフェクト（系列カラーで光る）
+        const seriesColors = { lyman: '168, 85, 247', balmer: '74, 158, 255', paschen: '255, 107, 107', other: '180, 180, 255' };
+        triggerFlash(fromN, toN, seriesColors[series] || seriesColors.other);
+
         // 光子を発射
         for (let i = 0; i < 4; i++) {
           state.emittedPhotons.push({
